@@ -8,10 +8,11 @@
     <key>CFBundleExecutable</key><string>Latte</string>
     <key>CFBundleIconFile</key><string>Latte</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.2</string>
-    <key>CFBundleVersion</key><string>3</string>
+    <key>CFBundleShortVersionString</key><string>1.3</string>
+    <key>CFBundleVersion</key><string>4</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
+    <key>NSHumanReadableCopyright</key><string>By the GridMate team</string>
     <key>NSBluetoothAlwaysUsageDescription</key><string>Latte turns Bluetooth off while it is on and back on afterwards.</string>
     <key>CFBundleURLTypes</key>
     <array>

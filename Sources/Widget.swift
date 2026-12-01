@@ -55,7 +55,7 @@ struct AwakeWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "Latte", provider: Provider()) { AwakeView(entry: $0) }
             .configurationDisplayName("Latte")
-            .description("Keep the Mac running for Claude with the screen off, sound muted and Wi-Fi on.")
+            .description("Keep the Mac running for Claude with the screen off, sound muted and Wi-Fi on. By the GridMate team.")
             .supportedFamilies([.systemSmall])
     }
 }

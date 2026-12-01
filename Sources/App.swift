@@ -1,5 +1,6 @@
 import AppKit
 import IOKit.pwr_mgt
+import ServiceManagement
 import WidgetKit
 import notify
 
@@ -86,11 +87,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = unsafeBitCast(symbol, to: LockFunction.self)()
     }
 
-    // Widget tap: latte://toggle | on | off
+    // "Start at login" in the menu: off until the user ticks it.
+    @objc func toggleLoginItem() {
+        if SMAppService.mainApp.status == .enabled {
+            try? SMAppService.mainApp.unregister()
+        } else {
+            try? SMAppService.mainApp.register()
+        }
+    }
+
+    // Runs the public installer: it switches Latte off, replaces the app with the latest
+    // release and reopens it. The installer outlives this process.
+    @objc func update() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+        p.arguments = ["-c", "curl -fsSL https://raw.githubusercontent.com/XOtmanetakhif/latte/main/install.sh | bash"]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+    }
+
+    // Widget tap and Terminal: latte://toggle | on | off | update
     func application(_ application: NSApplication, open urls: [URL]) {
         switch urls.first?.host {
         case "on": setOn(true)
         case "off": setOn(false)
+        case "update": update()
         default: setOn(!isOn)
         }
     }
@@ -110,6 +132,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func showMenu() {
         let menu = NSMenu()
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        menu.addItem(NSMenuItem(title: "Latte \(version) · by the GridMate team", action: nil, keyEquivalent: ""))
         let toggle = NSMenuItem(title: isOn ? "Turn Off" : "Turn On", action: #selector(toggleFromMenu), keyEquivalent: "")
         toggle.target = self
         menu.addItem(toggle)
@@ -121,6 +145,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             entry.state = defaults.bool(forKey: option.0) ? .on : .off
             menu.addItem(entry)
         }
+        menu.addItem(.separator())
+        let login = NSMenuItem(title: "Start at login", action: #selector(toggleLoginItem), keyEquivalent: "")
+        login.target = self
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        menu.addItem(login)
+        let updateItem = NSMenuItem(title: "Update Latte", action: #selector(update), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Latte", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu

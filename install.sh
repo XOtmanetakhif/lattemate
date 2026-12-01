@@ -16,11 +16,12 @@ curl -fsSL "https://github.com/XOtmanetakhif/latte/releases/latest/download/Latt
 ditto -x -k "$TMP/Latte.zip" "$TMP"
 
 # Updating: switch a running Latte off first so sound and Bluetooth are restored.
-if pgrep -x Latte >/dev/null; then
+# -a: also match Latte when it is our own parent (update started from the app).
+if pgrep -a -x Latte >/dev/null; then
     open "latte://off"
     sleep 2
-    pkill -x Latte || true
-    while pgrep -x Latte >/dev/null; do sleep 0.2; done   # let it exit before the new copy opens
+    pkill -a -x Latte || true
+    while pgrep -a -x Latte >/dev/null; do sleep 0.2; done   # let it exit before the new copy opens
     sleep 1
 fi
 
