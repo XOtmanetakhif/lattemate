@@ -40,7 +40,7 @@ main() {
     [ "$(defaults read "$TMP/LatteMate.app/Contents/Info" CFBundleIdentifier 2>/dev/null)" = "local.lattemate" ] \
         || fail "the download is not LatteMate."
 
-    # Quit a running copy first so sound, Bluetooth and lid sleep are restored.
+    # Quit a running copy first so sound and lid sleep are restored.
     # "Latte" is the app's old name. -a: also match when it is our own parent (update started from the app).
     if pgrep -a -x Latte >/dev/null; then
         open "latte://off" 2>/dev/null || true   # the old app only restores things this way
