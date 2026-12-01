@@ -1,0 +1,153 @@
+import AppKit
+import IOKit.pwr_mgt
+import WidgetKit
+import notify
+
+let stateName = "local.latte.state"
+let osascript = "/usr/bin/osascript"
+
+@discardableResult
+func run(_ path: String, _ args: String...) -> String {
+    let p = Process()
+    let pipe = Pipe()
+    p.executableURL = URL(fileURLWithPath: path)
+    p.arguments = args
+    p.standardOutput = pipe
+    p.standardError = FileHandle.nullDevice
+    do { try p.run() } catch { return "" }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    let defaults = UserDefaults.standard
+    let options = [("displayOff", "Turn display off"), ("mute", "Mute sound"), ("bluetoothOff", "Bluetooth off (keep Wi-Fi)")]
+    var token: Int32 = 0
+    var assertion: IOPMAssertionID = 0
+    var isOn = false
+    var didMute = false
+    var didBluetoothOff = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        defaults.register(defaults: ["displayOff": true, "mute": true, "bluetoothOff": true])
+        notify_register_check(stateName, &token)
+        item.button?.target = self
+        item.button?.action = #selector(clicked)
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        // Back at the laptop (screen or Mac wakes): Bluetooth comes back on.
+        for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(restoreBluetooth), name: name, object: nil)
+        }
+        refresh()
+    }
+
+    @objc func restoreBluetooth() {
+        guard didBluetoothOff else { return }
+        IOBluetoothPreferenceSetControllerPowerState(1)
+        didBluetoothOff = false
+    }
+
+    // Widget tap: latte://toggle | on | off
+    func application(_ application: NSApplication, open urls: [URL]) {
+        switch urls.first?.host {
+        case "on": setOn(true)
+        case "off": setOn(false)
+        default: setOn(!isOn)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        setOn(false)
+    }
+
+    @objc func clicked() {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            showMenu()
+        } else {
+            setOn(!isOn)
+        }
+    }
+
+    func showMenu() {
+        let menu = NSMenu()
+        let toggle = NSMenuItem(title: isOn ? "Turn Off" : "Turn On", action: #selector(toggleFromMenu), keyEquivalent: "")
+        toggle.target = self
+        menu.addItem(toggle)
+        menu.addItem(.separator())
+        for (index, option) in options.enumerated() {
+            let entry = NSMenuItem(title: option.1, action: #selector(toggleOption(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.tag = index
+            entry.state = defaults.bool(forKey: option.0) ? .on : .off
+            menu.addItem(entry)
+        }
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Quit Latte", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        item.menu = menu
+        item.button?.performClick(nil)
+        item.menu = nil
+    }
+
+    @objc func toggleFromMenu() { setOn(!isOn) }
+
+    @objc func toggleOption(_ sender: NSMenuItem) {
+        let key = options[sender.tag].0
+        defaults.set(!defaults.bool(forKey: key), forKey: key)
+    }
+
+    func setOn(_ on: Bool) {
+        guard on != isOn else { return }
+        isOn = on
+        if on {
+            // Keeps the Mac (and Claude) running; the display is still allowed to sleep.
+            IOPMAssertionCreateWithName(
+                kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
+                IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                "Latte" as CFString,
+                &assertion)
+            if defaults.bool(forKey: "mute"), run(osascript, "-e", "output muted of (get volume settings)") != "true" {
+                run(osascript, "-e", "set volume with output muted")
+                didMute = true
+            }
+            if defaults.bool(forKey: "bluetoothOff"), IOBluetoothPreferenceGetControllerPowerState() == 1 {
+                IOBluetoothPreferenceSetControllerPowerState(0)
+                didBluetoothOff = true
+            }
+            if defaults.bool(forKey: "displayOff") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    if self.isOn { run("/usr/bin/pmset", "displaysleepnow") }
+                }
+            }
+        } else {
+            IOPMAssertionRelease(assertion)
+            if didMute { run(osascript, "-e", "set volume without output muted") }
+            restoreBluetooth()
+            didMute = false
+        }
+        refresh()
+    }
+
+    func refresh() {
+        let image = NSImage(systemSymbolName: isOn ? "cup.and.saucer.fill" : "cup.and.saucer", accessibilityDescription: "Latte")
+        image?.isTemplate = true
+        item.button?.image = image
+        item.button?.toolTip = isOn ? "Latte: on" : "Latte: off"
+        notify_set_state(token, isOn ? 1 : 0)
+        notify_post(stateName)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+}
+
+@main
+enum Main {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        app.run()
+    }
+}

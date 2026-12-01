@@ -1,0 +1,30 @@
+#!/bin/bash
+# Installs Latte into /Applications.
+# Usage: curl -fsSL https://raw.githubusercontent.com/XOtmanetakhif/latte/main/install.sh | bash
+set -euo pipefail
+
+if [ "$(uname)" != "Darwin" ] || [ "$(sw_vers -productVersion | cut -d. -f1)" -lt 14 ]; then
+    echo "Latte needs macOS 14 or newer."
+    exit 1
+fi
+
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+echo "Downloading Latte..."
+curl -fsSL "https://github.com/XOtmanetakhif/latte/releases/latest/download/Latte.zip" -o "$TMP/Latte.zip"
+ditto -x -k "$TMP/Latte.zip" "$TMP"
+
+# Updating: switch a running Latte off first so sound and Bluetooth are restored.
+if pgrep -x Latte >/dev/null; then
+    open "latte://off"
+    sleep 2
+    pkill -x Latte || true
+fi
+
+rm -rf /Applications/Latte.app
+cp -R "$TMP/Latte.app" /Applications/
+xattr -dr com.apple.quarantine /Applications/Latte.app 2>/dev/null || true
+open /Applications/Latte.app
+
+echo "Latte is installed. Look for the cup icon in the menu bar."
