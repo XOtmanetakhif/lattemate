@@ -2,23 +2,23 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>local.latte</string>
-    <key>CFBundleName</key><string>Latte</string>
-    <key>CFBundleDisplayName</key><string>Latte</string>
-    <key>CFBundleExecutable</key><string>Latte</string>
-    <key>CFBundleIconFile</key><string>Latte</string>
+    <key>CFBundleIdentifier</key><string>local.lattemate</string>
+    <key>CFBundleName</key><string>LatteMate</string>
+    <key>CFBundleDisplayName</key><string>LatteMate</string>
+    <key>CFBundleExecutable</key><string>LatteMate</string>
+    <key>CFBundleIconFile</key><string>LatteMate</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.3</string>
-    <key>CFBundleVersion</key><string>4</string>
+    <key>CFBundleShortVersionString</key><string>1.4</string>
+    <key>CFBundleVersion</key><string>5</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHumanReadableCopyright</key><string>By the GridMate team</string>
-    <key>NSBluetoothAlwaysUsageDescription</key><string>Latte turns Bluetooth off while it is on and back on afterwards.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key><string>LatteMate turns Bluetooth off while it is on and back on afterwards.</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
-            <key>CFBundleURLName</key><string>local.latte</string>
-            <key>CFBundleURLSchemes</key><array><string>latte</string></array>
+            <key>CFBundleURLName</key><string>local.lattemate</string>
+            <key>CFBundleURLSchemes</key><array><string>lattemate</string></array>
         </dict>
     </array>
 </dict>

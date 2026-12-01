@@ -4,7 +4,7 @@ import ServiceManagement
 import WidgetKit
 import notify
 
-let stateName = "local.latte.state"
+let stateName = "local.lattemate.state"
 let osascript = "/usr/bin/osascript"
 
 @discardableResult
@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var didMute = false
     var didBluetoothOff = false
     var didDisableLidSleep = false
+    let sigterm = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         defaults.register(defaults: ["lock": true, "lidClosed": true, "displayOff": true, "mute": true, "bluetoothOff": true])
@@ -42,7 +43,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(restoreBluetooth), name: name, object: nil)
         }
-        // Safety net: if Latte died while on, don't leave the Mac unable to sleep with the lid closed.
+        // Being asked to stop (kill, installer) goes through the normal quit, which switches everything back.
+        signal(SIGTERM, SIG_IGN)
+        sigterm.setEventHandler { NSApp.terminate(nil) }
+        sigterm.resume()
+        // Safety net: if LatteMate died while on, don't leave the Mac unable to sleep with the lid closed.
         setLidSleepDisabled(false)
         refresh()
     }
@@ -64,9 +69,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // One-time setup, asks for the admin password: lets this user run exactly those two
     // pmset commands (and nothing else) as root. The rule is syntax-checked before it is installed.
     func installLidRule() -> Bool {
+        // The user name goes into a command that runs as root: refuse anything but a plain account name.
+        guard NSUserName().range(of: "^[A-Za-z0-9_][A-Za-z0-9._-]*$", options: .regularExpression) != nil else { return false }
         let rule = "\(NSUserName()) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1"
-        let shell = "T=$(mktemp) && echo '\(rule)' > $T && /usr/sbin/visudo -cf $T && /usr/bin/install -m 440 -o root -g wheel $T /etc/sudoers.d/latte; S=$?; rm -f $T; exit $S"
-        let source = "do shell script \"\(shell)\" with prompt \"Latte needs your password once so it can keep the Mac awake with the lid closed.\" with administrator privileges"
+        let shell = "T=$(mktemp) && echo '\(rule)' > $T && /usr/sbin/visudo -cf $T && /usr/bin/install -m 440 -o root -g wheel $T /etc/sudoers.d/lattemate; S=$?; rm -f $T; exit $S"
+        let source = "do shell script \"\(shell)\" with prompt \"LatteMate needs your password once so it can keep the Mac awake with the lid closed.\" with administrator privileges"
         var error: NSDictionary?
         NSAppleScript(source: source)?.executeAndReturnError(&error)
         return error == nil
@@ -87,6 +94,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = unsafeBitCast(symbol, to: LockFunction.self)()
     }
 
+    func isScreenLocked() -> Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return session?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
+    // The lock uses a private macOS call that an update could remove. Never leave the user
+    // believing an unlocked, awake Mac is locked.
+    func warnNotLocked() {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "LatteMate could not lock your Mac"
+        alert.informativeText = "Your Mac is still unlocked. Lock it yourself with Control-Command-Q before you leave."
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    // An update asked for from outside the app (a link, another program): ask before installing anything.
+    func confirmUpdate() {
+        let alert = NSAlert()
+        alert.messageText = "Update LatteMate?"
+        alert.informativeText = "This downloads and installs the latest version from GitHub."
+        alert.addButton(withTitle: "Update")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn { update() }
+    }
+
     // "Start at login" in the menu: off until the user ticks it.
     @objc func toggleLoginItem() {
         if SMAppService.mainApp.status == .enabled {
@@ -96,23 +130,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // Runs the public installer: it switches Latte off, replaces the app with the latest
+    // Runs the public installer: it switches LatteMate off, replaces the app with the latest
     // release and reopens it. The installer outlives this process.
     @objc func update() {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
-        p.arguments = ["-c", "curl -fsSL https://raw.githubusercontent.com/XOtmanetakhif/latte/main/install.sh | bash"]
+        p.arguments = ["-c", "curl -fsSL https://raw.githubusercontent.com/XOtmanetakhif/lattemate/main/install.sh | bash"]
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         try? p.run()
     }
 
-    // Widget tap and Terminal: latte://toggle | on | off | update
+    // Widget tap and Terminal: lattemate://toggle | on | off | update
     func application(_ application: NSApplication, open urls: [URL]) {
         switch urls.first?.host {
         case "on": setOn(true)
         case "off": setOn(false)
-        case "update": update()
+        case "update": confirmUpdate()
         default: setOn(!isOn)
         }
     }
@@ -133,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func showMenu() {
         let menu = NSMenu()
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        menu.addItem(NSMenuItem(title: "Latte \(version) · by the GridMate team", action: nil, keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "LatteMate \(version) · by the GridMate team", action: nil, keyEquivalent: ""))
         let toggle = NSMenuItem(title: isOn ? "Turn Off" : "Turn On", action: #selector(toggleFromMenu), keyEquivalent: "")
         toggle.target = self
         menu.addItem(toggle)
@@ -150,11 +184,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         login.target = self
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
-        let updateItem = NSMenuItem(title: "Update Latte", action: #selector(update), keyEquivalent: "")
+        let updateItem = NSMenuItem(title: "Update LatteMate", action: #selector(update), keyEquivalent: "")
         updateItem.target = self
         menu.addItem(updateItem)
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit Latte", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Quit LatteMate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
         item.button?.performClick(nil)
         item.menu = nil
@@ -175,7 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             IOPMAssertionCreateWithName(
                 kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
                 IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                "Latte" as CFString,
+                "LatteMate" as CFString,
                 &assertion)
             if defaults.bool(forKey: "lidClosed") {
                 if setLidSleepDisabled(true) || (installLidRule() && setLidSleepDisabled(true)) {
@@ -192,10 +226,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 IOBluetoothPreferenceSetControllerPowerState(0)
                 didBluetoothOff = true
             }
-            if defaults.bool(forKey: "lock") { lockScreen() }
-            if defaults.bool(forKey: "displayOff") {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                    if self.isOn { run("/usr/bin/pmset", "displaysleepnow") }
+            let wantsLock = defaults.bool(forKey: "lock")
+            let wantsDisplayOff = defaults.bool(forKey: "displayOff")
+            if wantsLock { lockScreen() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard self.isOn else { return }
+                if wantsLock && !self.isScreenLocked() {
+                    self.warnNotLocked()   // display stays on so the warning is seen
+                } else if wantsDisplayOff {
+                    run("/usr/bin/pmset", "displaysleepnow")
                 }
             }
         } else {
@@ -212,7 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func refresh() {
         item.button?.title = "🧋"
         item.button?.alphaValue = isOn ? 1 : 0.45   // dimmed while off
-        item.button?.toolTip = isOn ? "Latte: on" : "Latte: off"
+        item.button?.toolTip = isOn ? "LatteMate: on" : "LatteMate: off"
         notify_set_state(token, isOn ? 1 : 0)
         notify_post(stateName)
         WidgetCenter.shared.reloadAllTimelines()

@@ -1,11 +1,11 @@
-// Draws the 🧋 app icon as a 1024px PNG. Sources/Latte.icns is built from it:
+// Draws the 🧋 app icon as a 1024px PNG. Sources/LatteMate.icns is built from it:
 //   swift make-icon.swift icon.png
-//   mkdir Latte.iconset
+//   mkdir LatteMate.iconset
 //   for s in 16 32 128 256 512; do
-//     sips -z $s $s icon.png --out Latte.iconset/icon_${s}x${s}.png
-//     sips -z $((s*2)) $((s*2)) icon.png --out Latte.iconset/icon_${s}x${s}@2x.png
+//     sips -z $s $s icon.png --out LatteMate.iconset/icon_${s}x${s}.png
+//     sips -z $((s*2)) $((s*2)) icon.png --out LatteMate.iconset/icon_${s}x${s}@2x.png
 //   done
-//   iconutil -c icns Latte.iconset -o Sources/Latte.icns
+//   iconutil -c icns LatteMate.iconset -o Sources/LatteMate.icns
 import AppKit
 
 let size = 1024
