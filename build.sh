@@ -34,6 +34,8 @@ if [ "${1:-}" = "install" ]; then
         open "latte://off"   # restores sound and Bluetooth before the old copy is replaced
         sleep 2
         pkill -x Latte || true
+        while pgrep -x Latte >/dev/null; do sleep 0.2; done   # let it exit before the new copy opens
+        sleep 1
     fi
     rm -rf "/Applications/Latte.app"
     cp -R "$APP" /Applications/

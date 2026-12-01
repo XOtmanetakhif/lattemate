@@ -20,6 +20,8 @@ if pgrep -x Latte >/dev/null; then
     open "latte://off"
     sleep 2
     pkill -x Latte || true
+    while pgrep -x Latte >/dev/null; do sleep 0.2; done   # let it exit before the new copy opens
+    sleep 1
 fi
 
 rm -rf /Applications/Latte.app
