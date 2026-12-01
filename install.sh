@@ -29,4 +29,4 @@ cp -R "$TMP/Latte.app" /Applications/
 xattr -dr com.apple.quarantine /Applications/Latte.app 2>/dev/null || true
 open /Applications/Latte.app
 
-echo "Latte is installed. Look for the cup icon in the menu bar."
+echo "Latte is installed. Look for 🧋 in the menu bar."

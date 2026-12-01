@@ -10,7 +10,7 @@ APP="build/Latte.app"
 APPEX="$APP/Contents/PlugIns/LatteWidget.appex"
 
 rm -rf build
-mkdir -p "$APP/Contents/MacOS" "$APPEX/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APPEX/Contents/MacOS"
 
 # Universal build: Apple Silicon + Intel.
 for ARCH in arm64 x86_64; do
@@ -24,6 +24,7 @@ lipo -create build/LatteWidget-arm64 build/LatteWidget-x86_64 -output "$APPEX/Co
 rm build/Latte-* build/LatteWidget-*
 
 cp Sources/App-Info.plist "$APP/Contents/Info.plist"
+cp Sources/Latte.icns "$APP/Contents/Resources/Latte.icns"
 cp Sources/Widget-Info.plist "$APPEX/Contents/Info.plist"
 
 codesign --force --sign - --entitlements Sources/Widget.entitlements "$APPEX"

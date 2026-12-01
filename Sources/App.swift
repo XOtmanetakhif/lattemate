@@ -23,7 +23,7 @@ func run(_ path: String, _ args: String...) -> String {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let defaults = UserDefaults.standard
-    let options = [("displayOff", "Turn display off"), ("mute", "Mute sound"), ("bluetoothOff", "Bluetooth off (keep Wi-Fi)")]
+    let options = [("lock", "Lock the Mac"), ("displayOff", "Turn display off"), ("mute", "Mute sound"), ("bluetoothOff", "Bluetooth off (keep Wi-Fi)")]
     var token: Int32 = 0
     var assertion: IOPMAssertionID = 0
     var isOn = false
@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var didBluetoothOff = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        defaults.register(defaults: ["displayOff": true, "mute": true, "bluetoothOff": true])
+        defaults.register(defaults: ["lock": true, "displayOff": true, "mute": true, "bluetoothOff": true])
         notify_register_check(stateName, &token)
         item.button?.target = self
         item.button?.action = #selector(clicked)
@@ -47,6 +47,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard didBluetoothOff else { return }
         IOBluetoothPreferenceSetControllerPowerState(1)
         didBluetoothOff = false
+    }
+
+    // Locks the screen (password needed to get back in); running apps and Wi-Fi are not affected.
+    // Private macOS call, the same one the Apple menu's "Lock Screen" uses.
+    func lockScreen() {
+        typealias LockFunction = @convention(c) () -> Int32
+        guard let login = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY),
+              let symbol = dlsym(login, "SACLockScreenImmediate") else { return }
+        _ = unsafeBitCast(symbol, to: LockFunction.self)()
     }
 
     // Widget tap: latte://toggle | on | off
@@ -116,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 IOBluetoothPreferenceSetControllerPowerState(0)
                 didBluetoothOff = true
             }
+            if defaults.bool(forKey: "lock") { lockScreen() }
             if defaults.bool(forKey: "displayOff") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     if self.isOn { run("/usr/bin/pmset", "displaysleepnow") }
@@ -131,9 +141,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func refresh() {
-        let image = NSImage(systemSymbolName: isOn ? "cup.and.saucer.fill" : "cup.and.saucer", accessibilityDescription: "Latte")
-        image?.isTemplate = true
-        item.button?.image = image
+        item.button?.title = "🧋"
+        item.button?.alphaValue = isOn ? 1 : 0.45   // dimmed while off
         item.button?.toolTip = isOn ? "Latte: on" : "Latte: off"
         notify_set_state(token, isOn ? 1 : 0)
         notify_post(stateName)

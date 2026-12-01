@@ -34,9 +34,10 @@ struct AwakeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: entry.on ? "cup.and.saucer.fill" : "cup.and.saucer")
-                .font(.system(size: 30))
-                .foregroundStyle(entry.on ? Color.orange : Color.secondary)
+            Text("🧋")
+                .font(.system(size: 34))
+                .saturation(entry.on ? 1 : 0)
+                .opacity(entry.on ? 1 : 0.5)
             Spacer()
             Text("Latte").font(.headline)
             Text(entry.on ? "On · tap to stop" : "Off · tap to start")
