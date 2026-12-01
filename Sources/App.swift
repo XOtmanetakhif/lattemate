@@ -23,15 +23,16 @@ func run(_ path: String, _ args: String...) -> String {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let defaults = UserDefaults.standard
-    let options = [("lock", "Lock the Mac"), ("displayOff", "Turn display off"), ("mute", "Mute sound"), ("bluetoothOff", "Bluetooth off (keep Wi-Fi)")]
+    let options = [("lock", "Lock the Mac"), ("lidClosed", "Stay awake with the lid closed"), ("displayOff", "Turn display off"), ("mute", "Mute sound"), ("bluetoothOff", "Bluetooth off (keep Wi-Fi)")]
     var token: Int32 = 0
     var assertion: IOPMAssertionID = 0
     var isOn = false
     var didMute = false
     var didBluetoothOff = false
+    var didDisableLidSleep = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        defaults.register(defaults: ["lock": true, "displayOff": true, "mute": true, "bluetoothOff": true])
+        defaults.register(defaults: ["lock": true, "lidClosed": true, "displayOff": true, "mute": true, "bluetoothOff": true])
         notify_register_check(stateName, &token)
         item.button?.target = self
         item.button?.action = #selector(clicked)
@@ -40,7 +41,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(restoreBluetooth), name: name, object: nil)
         }
+        // Safety net: if Latte died while on, don't leave the Mac unable to sleep with the lid closed.
+        setLidSleepDisabled(false)
         refresh()
+    }
+
+    // Closing the lid normally sleeps the Mac no matter what; only root can switch that off
+    // (pmset disablesleep). Works without a password once the rule below is installed.
+    @discardableResult
+    func setLidSleepDisabled(_ disabled: Bool) -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+        p.arguments = ["-n", "/usr/bin/pmset", "-a", "disablesleep", disabled ? "1" : "0"]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return false }
+        p.waitUntilExit()
+        return p.terminationStatus == 0
+    }
+
+    // One-time setup, asks for the admin password: lets this user run exactly those two
+    // pmset commands (and nothing else) as root. The rule is syntax-checked before it is installed.
+    func installLidRule() -> Bool {
+        let rule = "\(NSUserName()) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1"
+        let shell = "T=$(mktemp) && echo '\(rule)' > $T && /usr/sbin/visudo -cf $T && /usr/bin/install -m 440 -o root -g wheel $T /etc/sudoers.d/latte; S=$?; rm -f $T; exit $S"
+        let source = "do shell script \"\(shell)\" with prompt \"Latte needs your password once so it can keep the Mac awake with the lid closed.\" with administrator privileges"
+        var error: NSDictionary?
+        NSAppleScript(source: source)?.executeAndReturnError(&error)
+        return error == nil
     }
 
     @objc func restoreBluetooth() {
@@ -117,6 +145,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 IOPMAssertionLevel(kIOPMAssertionLevelOn),
                 "Latte" as CFString,
                 &assertion)
+            if defaults.bool(forKey: "lidClosed") {
+                if setLidSleepDisabled(true) || (installLidRule() && setLidSleepDisabled(true)) {
+                    didDisableLidSleep = true
+                } else {
+                    defaults.set(false, forKey: "lidClosed")   // password declined: don't ask again
+                }
+            }
             if defaults.bool(forKey: "mute"), run(osascript, "-e", "output muted of (get volume settings)") != "true" {
                 run(osascript, "-e", "set volume with output muted")
                 didMute = true
@@ -135,7 +170,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             IOPMAssertionRelease(assertion)
             if didMute { run(osascript, "-e", "set volume without output muted") }
             restoreBluetooth()
+            if didDisableLidSleep { setLidSleepDisabled(false) }
             didMute = false
+            didDisableLidSleep = false
         }
         refresh()
     }
