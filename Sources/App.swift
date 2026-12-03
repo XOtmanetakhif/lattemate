@@ -25,12 +25,11 @@ func run(_ path: String, _ args: String...) -> String {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let defaults = UserDefaults.standard
-    var options: [(String, String)] {
-        [("lock", "Lock the Mac"), ("lidClosed", "Stay awake with the lid closed"), ("displayOff", "Turn display off"),
-         ("mute", "Mute sound"), ("lowPower", "Battery saving mode"),
-         ("batteryStop", "Turn off below \(defaults.integer(forKey: "batteryStopPercent"))% battery"),
-         ("heatStop", "Turn off if the Mac gets too hot"), ("claudeStop", "Turn off when Claude finishes")]
-    }
+    // Two ways to switch on. "away": lock and keep working, doing whatever is ticked under Advanced.
+    // "awake": keep the Mac and its screen awake and touch nothing else.
+    // The first five options are what Away does; the last sits under "Turn off automatically".
+    let options = [("lock", "Lock the Mac"), ("lidClosed", "Stay awake with the lid closed"), ("displayOff", "Turn display off"),
+                   ("mute", "Mute sound"), ("lowPower", "Battery saving mode"), ("claudeStop", "When Claude finishes")]
     var token: Int32 = 0
     var assertion: IOPMAssertionID = 0
     var isOn = false
@@ -49,9 +48,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         defaults.register(defaults: [
             "lock": true, "lidClosed": true, "displayOff": true, "mute": true, "lowPower": false,
-            "batteryStop": true, "batteryStopPercent": 20, "heatStop": true, "offAfterHours": 0.0,
+            "batteryStopPercent": 20, "offAfterHours": 0.0, "lastMode": "away",
             "claudeStop": false, "claudeStopGraceSeconds": 300.0,
         ])
+        // Before the two modes, ticking one option silently unticked others, so saved values from
+        // then are not real choices: start Away from its defaults once.
+        if defaults.integer(forKey: "settingsVersion") < 2 {
+            ["lock", "lidClosed", "displayOff", "mute", "keepScreenOn", "batteryStop", "heatStop"].forEach { defaults.removeObject(forKey: $0) }
+            defaults.set(2, forKey: "settingsVersion")
+        }
         notify_register_check(stateName, &token)
         item.button?.target = self
         item.button?.action = #selector(clicked)
@@ -113,17 +118,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return nil
     }
 
-    // While on, checked every 30 seconds: the timer, the battery and the heat.
+    var batteryIsLow: Bool {
+        guard let battery = batteryStatus() else { return false }
+        return battery.onBattery && battery.percent < defaults.integer(forKey: "batteryStopPercent")
+    }
+
+    // While on, checked every 30 seconds. The battery and heat stops are not options: nobody
+    // wants a dead or overheated Mac.
     func checkGuards() {
         guard isOn, let onSince else { return }
         let hours = defaults.double(forKey: "offAfterHours")
         if hours > 0, Date().timeIntervalSince(onSince) >= hours * 3600 {
             stop("the timer ran out")
-        } else if defaults.bool(forKey: "batteryStop"), let battery = batteryStatus(), battery.onBattery,
-                  battery.percent < defaults.integer(forKey: "batteryStopPercent") {
+        } else if batteryIsLow {
             stop("the battery was low")
-        } else if defaults.bool(forKey: "heatStop"),
-                  ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
+        } else if ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
             stop("the Mac got too hot")
         } else if defaults.bool(forKey: "claudeStop"), claudeFinished(since: onSince) {
             stop("Claude finished")
@@ -213,15 +222,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if alert.runModal() == .alertFirstButtonReturn { update() }
     }
 
-    // Every way of switching on (icon, menu, widget, link) asks first. Switching off never asks.
-    func requestOn() {
+    // Switching on asks Yes/No when the Mac is about to lock, and always when the request comes
+    // from outside the menu (widget, link), so nothing else can switch it on silently.
+    // Switching off never asks.
+    func requestOn(_ mode: String, fromMenu: Bool) {
         guard !isOn, !isAsking else { return }
+        defaults.set(mode, forKey: "lastMode")
         if testMode { setOn(true); return }
+        isAsking = true
+        defer { isAsking = false }
+        if batteryIsLow {   // it would switch itself off within 30 seconds, after locking the Mac
+            let alert = NSAlert()
+            alert.messageText = "The battery is too low"
+            alert.informativeText = "LatteMate turns itself off below \(defaults.integer(forKey: "batteryStopPercent"))% battery. Plug the Mac in first."
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            return
+        }
+        let away = mode == "away"
+        if fromMenu && !(away && defaults.bool(forKey: "lock")) { setOn(true); return }
         var actions: [String] = []
-        if defaults.bool(forKey: "lock") { actions.append("lock") }
-        if defaults.bool(forKey: "displayOff") { actions.append("turn the screen off") }
-        if defaults.bool(forKey: "mute") { actions.append("mute the sound") }
-        if defaults.bool(forKey: "lowPower") { actions.append("use battery saving mode") }
+        if away && defaults.bool(forKey: "lock") { actions.append("lock") }
+        if away && defaults.bool(forKey: "displayOff") { actions.append("turn the screen off") }
+        if away && defaults.bool(forKey: "mute") { actions.append("mute the sound") }
+        if away && defaults.bool(forKey: "lowPower") { actions.append("use battery saving mode") }
+        if !away { actions.append("keep the screen on") }
         let alert = NSAlert()
         alert.messageText = "Turn LatteMate on?"
         alert.informativeText = actions.isEmpty
@@ -229,15 +254,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             : "Your Mac will stay awake and " + ListFormatter.localizedString(byJoining: actions) + ". Your apps keep running."
         alert.addButton(withTitle: "Yes")
         alert.addButton(withTitle: "No")
-        isAsking = true
-        NSApp.activate(ignoringOtherApps: true)
-        let answer = alert.runModal()
-        isAsking = false
-        if answer == .alertFirstButtonReturn { setOn(true) }
+        NSApp.activate(ignoringOtherApps: true)   // only now: switching on without a question must not steal focus
+        if alert.runModal() == .alertFirstButtonReturn { setOn(true) }
     }
 
-    @objc func toggle() {
-        if isOn { setOn(false) } else { requestOn() }
+    @objc func turnOnAway() { requestOn("away", fromMenu: true) }
+    @objc func turnOnAwake() { requestOn("awake", fromMenu: true) }
+    @objc func turnOff() { setOn(false) }
+
+    // One line for the top of the menu: what LatteMate is doing, or why it last stopped.
+    var statusLine: String {
+        guard isOn, let onSince else { return stopNote ?? "Off" }
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = [.hour, .minute]
+        formatter.unitsStyle = .abbreviated
+        var line = "On · \(defaults.string(forKey: "lastMode") == "awake" ? "Stay awake" : "Away") · \(formatter.string(from: Date().timeIntervalSince(onSince)) ?? "")"
+        let hours = defaults.double(forKey: "offAfterHours")
+        if hours > 0 {
+            line += " · turns off at " + DateFormatter.localizedString(from: onSince.addingTimeInterval(hours * 3600), dateStyle: .none, timeStyle: .short)
+        }
+        return line
     }
 
     // "Start at login" in the menu: off until the user ticks it.
@@ -261,13 +297,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try? p.run()
     }
 
-    // Widget tap and Terminal: lattemate://toggle | on | off | update
+    // Widget tap and Terminal: lattemate://toggle | on | off | update. Switching on this way
+    // uses the mode used last and always asks first.
     func application(_ application: NSApplication, open urls: [URL]) {
+        let lastMode = defaults.string(forKey: "lastMode") ?? "away"
         switch urls.first?.host {
-        case "on": requestOn()
+        case "on": requestOn(lastMode, fromMenu: false)
         case "off": setOn(false)
         case "update": confirmUpdate()
-        default: toggle()
+        default: if isOn { setOn(false) } else { requestOn(lastMode, fromMenu: false) }
         }
     }
 
@@ -300,26 +338,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         menu.addItem(NSMenuItem(title: "LatteMate \(version) · by the GridMate team", action: nil, keyEquivalent: ""))
-        if let stopNote { menu.addItem(NSMenuItem(title: stopNote, action: nil, keyEquivalent: "")) }
-        let onOff = NSMenuItem(title: isOn ? "Turn Off" : "Turn On", action: #selector(toggle), keyEquivalent: "")
-        onOff.target = self
-        menu.addItem(onOff)
+        menu.addItem(NSMenuItem(title: statusLine, action: nil, keyEquivalent: ""))
         menu.addItem(.separator())
-        for (index, option) in options.enumerated() {
-            if option.0 == "batteryStop" { menu.addItem(.separator()) }   // from here: when to turn itself off
-            menu.addItem(checkboxItem(option.1, on: defaults.bool(forKey: option.0), action: #selector(toggleOption(_:)), tag: index))
+        let choices: [(String, Selector)] = isOn
+            ? [("Turn Off", #selector(turnOff))]
+            : [("Away: lock and keep working", #selector(turnOnAway)), ("Stay awake: keep the screen on", #selector(turnOnAwake))]
+        for (title, action) in choices {
+            let choice = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            choice.target = self
+            menu.addItem(choice)
         }
-        let timerItem = NSMenuItem(title: "Turn off after", action: nil, keyEquivalent: "")
-        let timerMenu = NSMenu()
+        menu.addItem(.separator())
+        let autoOff = NSMenu()    // when LatteMate turns itself off
+        let advanced = NSMenu()   // what Away mode does
+        advanced.addItem(NSMenuItem(title: "Away mode does:", action: nil, keyEquivalent: ""))
+        for (index, option) in options.enumerated() {
+            let target = option.0 == "claudeStop" ? autoOff : advanced
+            target.addItem(checkboxItem(option.1, on: defaults.bool(forKey: option.0), action: #selector(toggleOption(_:)), tag: index))
+        }
+        autoOff.addItem(NSMenuItem(title: "Always: below \(defaults.integer(forKey: "batteryStopPercent"))% battery, or if the Mac gets too hot", action: nil, keyEquivalent: ""))
+        autoOff.addItem(.separator())
+        autoOff.addItem(NSMenuItem(title: "After a set time:", action: nil, keyEquivalent: ""))
         for hours in [0, 1, 2, 4, 8] {
             let choice = NSMenuItem(title: hours == 0 ? "Never" : "\(hours) hour\(hours == 1 ? "" : "s")", action: #selector(setTimer(_:)), keyEquivalent: "")
             choice.target = self
             choice.tag = hours
             choice.state = defaults.double(forKey: "offAfterHours") == Double(hours) ? .on : .off
-            timerMenu.addItem(choice)
+            autoOff.addItem(choice)
         }
-        timerItem.submenu = timerMenu
-        menu.addItem(timerItem)
+        let autoOffItem = NSMenuItem(title: "Turn off automatically", action: nil, keyEquivalent: "")
+        autoOffItem.submenu = autoOff
+        menu.addItem(autoOffItem)
+        let advancedItem = NSMenuItem(title: "Advanced", action: nil, keyEquivalent: "")
+        advancedItem.submenu = advanced
+        menu.addItem(advancedItem)
         menu.addItem(.separator())
         menu.addItem(checkboxItem("Start at login", on: SMAppService.mainApp.status == .enabled, action: #selector(toggleLoginItem(_:))))
         let updateItem = NSMenuItem(title: "Update LatteMate", action: #selector(update), keyEquivalent: "")
@@ -352,20 +404,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard on != isOn else { return }
         isOn = on
         if on {
-            // Keeps the Mac (and Claude) running; the display is still allowed to sleep.
+            // Both modes keep the Mac (and Claude) running. Stay awake also holds the screen on and
+            // stops there; only Away applies the options below.
+            let away = defaults.string(forKey: "lastMode") != "awake"
+            let kind = away ? kIOPMAssertionTypePreventUserIdleSystemSleep : kIOPMAssertionTypePreventUserIdleDisplaySleep
             IOPMAssertionCreateWithName(
-                kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
+                kind as CFString,
                 IOPMAssertionLevel(kIOPMAssertionLevelOn),
                 "LatteMate" as CFString,
                 &assertion)
-            if defaults.bool(forKey: "lidClosed") {
+            if away && defaults.bool(forKey: "lidClosed") {
                 if setPower("disablesleep", true) || (installRule() && setPower("disablesleep", true)) {
                     didDisableLidSleep = true
                 } else {
                     defaults.set(false, forKey: "lidClosed")   // password declined: don't ask again
                 }
             }
-            if defaults.bool(forKey: "lowPower"), !ProcessInfo.processInfo.isLowPowerModeEnabled {
+            if away && defaults.bool(forKey: "lowPower"), !ProcessInfo.processInfo.isLowPowerModeEnabled {
                 if setPower("lowpowermode", true) || (installRule() && setPower("lowpowermode", true)) {
                     defaults.set(true, forKey: "restoreLowPower")   // remembered on disk so a crash can't leave it on
                 } else {
@@ -377,12 +432,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.checkGuards() }
             RunLoop.main.add(timer, forMode: .common)
             guardTimer = timer
-            if defaults.bool(forKey: "mute"), run(osascript, "-e", "output muted of (get volume settings)") != "true" {
+            if away && defaults.bool(forKey: "mute"), run(osascript, "-e", "output muted of (get volume settings)") != "true" {
                 run(osascript, "-e", "set volume with output muted")
                 didMute = true
             }
-            let wantsLock = defaults.bool(forKey: "lock")
-            let wantsDisplayOff = defaults.bool(forKey: "displayOff")
+            let wantsLock = away && defaults.bool(forKey: "lock")
+            let wantsDisplayOff = away && defaults.bool(forKey: "displayOff")
             if wantsLock { lockScreen() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 guard self.isOn else { return }

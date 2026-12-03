@@ -2,7 +2,7 @@
 
 *By the GridMate team.*
 
-A small menu-bar app for Mac. Turn it on when you leave Claude (or any long job) working: the Mac stays awake and locks, the screen goes off, and the sound is muted. Your apps keep running, and Wi-Fi and Bluetooth stay on.
+A small menu-bar app for Mac that keeps it awake while Claude (or any long job) works. **Away** locks the Mac and lets it keep working with the screen off, the sound muted and even the lid closed. **Stay awake** just keeps the Mac and its screen on. Wi-Fi and Bluetooth are never touched.
 
 Needs macOS 14 or newer. Works on Apple Silicon and Intel Macs.
 
@@ -30,16 +30,28 @@ Coming from the old **Latte** app (1.3 or older)? Run the install line above onc
 
 ## Use
 
-- Click 🧋 to open the menu. Choose **Turn On** and answer **Yes**; choose **Turn Off** to stop. The icon looks dimmed while LatteMate is off.
-- In the same menu, choose what it does (lock, lid closed, screen off, mute, battery saving mode) or quit. The menu stays open while you tick options.
-- To have LatteMate open by itself when you log in, tick **Start at login** in the menu.
-- Turning it on locks the Mac, so you need your password to get back in. Apps that are running keep working behind the lock screen.
-- Sound comes back when you turn LatteMate off.
-- You can close the lid: the Mac keeps working. The first time you turn LatteMate on it asks for your Mac password once to allow this. If you cancel, LatteMate still works but the Mac sleeps when the lid closes.
+Click 🧋 to open the menu. The first line shows what LatteMate is doing: off, or on, in which mode, for how long, and when it will turn itself off. The icon looks dimmed while it is off.
+
+**Two ways to turn it on**
+
+- **Away: lock and keep working.** For when you leave the Mac. It locks (you need your password to get back in), turns the screen off, mutes the sound and keeps working with the lid closed. Because it locks, it asks **Yes** or **No** first. Apps that are running keep working behind the lock screen.
+- **Stay awake: keep the screen on.** For when you stay at the Mac. The Mac and its screen stay awake and nothing else changes. It starts right away. Closing the lid still puts the Mac to sleep.
+
+Choose **Turn Off** to stop; sound and everything else go back to how they were.
+
+Tick **Start at login** in the menu to have LatteMate open by itself when you log in.
+
+**Good to know about Away**
+
+- The first time, it asks for your Mac password once so the Mac can keep working with the lid closed. If you cancel, Away still works but the Mac sleeps when the lid closes.
 - With the lid closed the Mac cannot cool as well. Don't put it in a bag or on a bed while LatteMate is on.
-- **Battery saving mode** switches macOS Low Power Mode on while LatteMate is on and back when you turn it off. The battery lasts longer, but work runs slower. It needs the same one-time password as the lid.
-- LatteMate turns itself off, so the Mac can sleep, when the battery drops below 20% or the Mac gets too hot. You can also pick **Turn off after** 1, 2, 4 or 8 hours. The menu then shows when and why it stopped.
-- **Turn off when Claude finishes** (for Claude Code, in the terminal or VS Code). LatteMate turns itself off 5 minutes after the last working Claude Code session has finished its reply. Ticking it adds three hooks to Claude Code's settings and asks you first. Good to know:
+- Under **Advanced** you can untick any part of Away (lock, lid closed, screen off, mute) or add **Battery saving mode**, which switches macOS Low Power Mode on while LatteMate is on: the battery lasts longer, but work runs slower. It needs the same one-time password as the lid.
+
+**When it turns itself off**
+
+- Always, so the Mac can sleep: below 20% battery, or if the Mac gets too hot. Below 20% it will not turn on until you plug in.
+- Under **Turn off automatically** you can add a timer of 1, 2, 4 or 8 hours, or **When Claude finishes**. The menu shows when and why it stopped.
+- **When Claude finishes** (for Claude Code, in the terminal or VS Code). LatteMate turns itself off 5 minutes after the last working Claude Code session has finished its reply. Ticking it adds three hooks to Claude Code's settings and asks you first. Good to know:
   - It only sees Claude Code sessions started after you ticked it.
   - "Finished" means Claude stopped and is waiting for you, also when it stops to ask a question.
   - A job Claude left running in the background after replying is not seen. Use the timer for those.
@@ -50,7 +62,7 @@ Right-click the desktop, choose **Edit Widgets** and search for "LatteMate". If 
 
 ## Uninstall
 
-If "Turn off when Claude finishes" is ticked, untick it first so the hooks are removed from Claude Code's settings (left in place they do nothing once the app is gone).
+If "When Claude finishes" is ticked (under Turn off automatically), untick it first so the hooks are removed from Claude Code's settings (left in place they do nothing once the app is gone).
 
 ```bash
 pkill -x LatteMate; rm -rf /Applications/LatteMate.app
@@ -73,8 +85,8 @@ cd lattemate
 - **Updates are manual and checked.** The installer downloads only over HTTPS from this repository's releases, compares the download with the checksum published next to it, and checks the app is intact before replacing anything. If a check fails, nothing is installed.
 - **You are trusting this repository.** The app is not signed or notarized by Apple, so the checks above cannot protect you if this GitHub account were taken over. The full source is here if you prefer to read it and build it yourself.
 - **If the lock fails, you are told.** Should macOS ever refuse to lock, LatteMate shows a warning and leaves the screen on instead of letting you walk away from an unlocked Mac.
-- **Claude Code settings.** Only if you tick "Turn off when Claude finishes", LatteMate adds three hooks to `~/.claude/settings.json`, after saving a backup next to it (`settings.json.lattemate-backup`). The hooks run a small script inside the app that records which sessions are working; it reads nothing else and sends nothing anywhere. Unticking the option removes them.
-- **Links.** Other apps and web pages can open `lattemate://` links (browsers ask first). Switching on and updating always ask you first; the only thing a link can do without asking is switch LatteMate off.
+- **Claude Code settings.** Only if you tick "When Claude finishes", LatteMate adds three hooks to `~/.claude/settings.json`, after saving a backup next to it (`settings.json.lattemate-backup`). The hooks run a small script inside the app that records which sessions are working; it reads nothing else and sends nothing anywhere. Unticking the option removes them.
+- **Links.** Other apps and web pages can open `lattemate://` links (browsers ask first). Switching on from a link or the widget, and updating, always ask you first; the only thing a link can do without asking is switch LatteMate off. From the menu, only Away asks, because it locks the Mac.
 
 ## Good to know
 
